@@ -1,45 +1,64 @@
-# Smart Desk Companion — Caelestia Top Dashboard Integration
+# Smart Desk Companion — Caelestia Dashboard & Tailscale Hub
 
-Adds two dedicated tabs (**Notifications** and **Tasks**) to your laptop's **Caelestia / Quickshell** top-of-screen dashboard, synced live with your Firebase Realtime Database (`https://smart-desk-companion-cf7fd-default-rtdb.asia-southeast1.firebasedatabase.app`).
-
----
-
-## Files Included
-
-- **`Content.qml`** — Updated Caelestia dashboard container registering the **Notifications** (`notifications`) and **Tasks** (`task_alt`) tabs alongside *Dashboard*, *Media*, *Performance*, and *Weather*.
-- **`PhoneNotificationsTab.qml`** — Live phone notification feed:
-  - Polls `/notifications.json` every 3 seconds via pure QML (`XMLHttpRequest` + `Timer`).
-  - Displays app icon & badge (*WhatsApp, Instagram, Gmail, Calendar, Messages, Phone Call*), sender/title, message body, and timestamp.
-  - Highlights **OTP notifications** (`isOtp = true`) in a distinct M3 tertiary container with formatted code (`482 913`).
-  - Supports **Dismiss Single Notification** (`×` button on each card) and **Dismiss All** (`DELETE /notifications.json`).
-- **`PhoneTasksTab.qml`** — Live task & deadline manager:
-  - Polls `/tasks.json` every 4 seconds via pure QML (`XMLHttpRequest` + `Timer`).
-  - Displays a scrollable list of **Pending Tasks** sorted by nearest deadline first (`Overdue`, `Today`, `Tomorrow`, or `EEE, d MMM`), with red M3 error-container urgency highlights for tasks due tomorrow, today, or overdue.
-  - Matches all subjects and icons from `SubjectCatalog.kt` (*Computer Networks, Probability & Statistics, Operating Systems, OOP, Cloud Engineering, General Management Minor, Capstone Project, Placement Training, Mentoring & HED, Live Performance, Others*).
-  - Interactive **Checkbox** on each task row to mark tasks completed (or uncheck them from the collapsible **Completed (N)** section at the bottom), syncing immediately back to `/tasks/<id>.json`.
-- **`install.sh` / `uninstall.sh`** — One-step installer and uninstaller with automatic backup of your original `Content.qml`.
-- **`Dash.qml`, `Media.qml`, `Performance.qml`, `Tabs.qml`, `WeatherTab.qml`, `Wrapper.qml`** — Reference copies of the existing Caelestia dashboard module files.
+Integrates **Phone** (Notifications + Clipboard Dock), **Tasks**, and **Share Hub** into your laptop's **Caelestia / Quickshell** top-of-screen dashboard, alongside two `systemd --user` background services.
 
 ---
 
-## Installation
+## Dashboard Tabs
 
-Run the installer script from `/home/kijsacr/Projects/TAB/caelestia_dashboard`:
+Final tab order in `Content.qml`:
+1. **Dashboard** (`dashboard`)
+2. **Phone** (`smartphone`) — side-by-side layout (fixed `840×420` to prevent resize jank):
+   - **Left (55%) — `phone/NotificationsPane.qml`:** Live Firebase notification feed (cards, vector app badges including yellow Snapchat ghost, OTP highlighting, dismiss single/all, refresh).
+   - **Right (45%) — `phone/ClipboardPane.qml`:** Live Tailscale hub clipboard history via `127.0.0.1` long-poll with origin badges, Copy (`wl-copy`), Pin, Delete, Clear all, and Auto-sync toggle.
+3. **Tasks** (`task_alt`) — `PhoneTasksTab.qml` (unchanged Firebase task & deadline manager).
+4. **Share Hub** (`share`) — `sharehub/ShareHubTab.qml` (drop zone, **Add files** chooser, **Pair phone** panel with address/token/`qrencode` QR, item list with Open / Save to `~/Downloads/SmartDesk/` / Show folder / Delete; long-polls only while visible).
+5. **Media** (`queue_music`)
+6. **Performance** (`speed`) — keeps the `readonly property real nonAnimWidth:` and `Performance {}` anchors intact for `../install-liquid-battery.sh`.
+
+*(No standalone Notifications tab, no Focus/Pomodoro tab; Weather stays commented out as in stock Caelestia.)*
+
+---
+
+## Background Services
+
+- **`hub/smartdesk_hub.py` (`smartdesk-hub.service`):** Python 3 stdlib Share Hub & Wayland clipboard bridge. Bound strictly to `127.0.0.1` and Tailscale IPv4 (`tailscale ip -4`). See [hub/README.md](hub/README.md).
+- **`daemon/smartdesk_notifd.py` (`smartdesk-notifd.service`):** Standalone desktop notification watcher extracted from the old notifications tab so desktop alerts arrive after login even without opening the dashboard.
+
+---
+
+## Sending Files & Drag-and-Drop on Hyprland
+
+Because Hyprland's layer-shell top-hover trigger may not open the dashboard while a file drag is already in progress, multiple send paths are provided:
+
+1. **Direct drag-and-drop:** Open/pin the dashboard on the Share Hub tab first, then drop files onto the dashed drop zone (`DropArea` converts `file://` URLs and calls `POST /api/local/add`).
+2. **Keyboard shortcut / IPC command:** Open the dashboard directly onto Share Hub (bind this in `hyprland.conf` if desired):
+   ```bash
+   caelestia shell sharehub open
+   # Or jump straight to the Phone tab:
+   caelestia shell sharehub openPhone
+   ```
+3. **Add files button:** Native Caelestia `FileDialog` right inside the Share Hub tab.
+4. **CLI helper (`smartdesk-send`):** Installed to `~/.local/bin/smartdesk-send` (can also be wired into Dolphin/Thunar/Nautilus custom actions as "Send to Share Hub"):
+   ```bash
+   smartdesk-send ~/Downloads/report.pdf ~/Pictures/photo.png
+   ```
+
+---
+
+## Installation & Uninstall
+
+Run from the repository root:
 
 ```bash
-chmod +x /home/kijsacr/Projects/TAB/caelestia_dashboard/install.sh
-/home/kijsacr/Projects/TAB/caelestia_dashboard/install.sh
+./caelestia_dashboard/install.sh
+killall quickshell; caelestia shell -d
 ```
 
-Then reload Caelestia / Quickshell:
+To uninstall (stops/removes user units, restores `Content.qml.bak`; preserves `~/SmartDeskHub` and `~/.config/smartdesk` unless `--purge` is passed):
 
 ```bash
-killall quickshell && caelestia shell -d
-```
-
-To revert to the original Caelestia dashboard at any time:
-
-```bash
-chmod +x /home/kijsacr/Projects/TAB/caelestia_dashboard/uninstall.sh
-/home/kijsacr/Projects/TAB/caelestia_dashboard/uninstall.sh
+./caelestia_dashboard/uninstall.sh
+# Or also delete ~/SmartDeskHub and hub config:
+./caelestia_dashboard/uninstall.sh --purge
 ```
