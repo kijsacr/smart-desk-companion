@@ -44,6 +44,8 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.TaskAlt
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
@@ -85,6 +87,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.smartdesk.companion.phone.config.ForwardedAlertItem
 import com.smartdesk.companion.phone.config.PhoneSyncPreferences
+import com.smartdesk.companion.phone.hub.ShareHubScreen
 import com.smartdesk.companion.phone.service.PhoneNotificationListenerService
 import com.smartdesk.companion.phone.service.PhonePresenceAndBatteryService
 import com.smartdesk.companion.phone.sync.PhoneTaskAndThemeManager
@@ -93,6 +96,7 @@ import com.smartdesk.companion.phone.ui.PhoneV7SettingsSection
 import com.smartdesk.companion.phone.ui.isAppIgnoringBatteryOptimizations
 import com.smartdesk.companion.phone.ui.requestIgnoreBatteryOptimizations
 import com.smartdesk.companion.phone.widget.PcMonitorWidgetProvider
+import com.smartdesk.companion.phone.widget.ShareHubWidgetProvider
 import com.smartdesk.companion.phone.widget.TimetableWidgetProvider
 import com.smartdesk.companion.shared.AlexaStatusPayload
 import com.smartdesk.companion.shared.AppConfigConstants
@@ -120,6 +124,7 @@ import java.util.Locale
 
 private enum class PhoneDestination {
     HOME_TASK_CREATION,
+    SHARE_HUB,
     SETTINGS
 }
 
@@ -131,6 +136,8 @@ class MainActivity : ComponentActivity() {
     private var hasSmsPermissionState = mutableStateOf(false)
     private var isIgnoringBatteryOptimizationsState = mutableStateOf(true)
     private var isInMultiWindowModeState = mutableStateOf(false)
+    private var currentScreenState = mutableStateOf(PhoneDestination.HOME_TASK_CREATION)
+    private var triggerShareHubPickerState = mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -147,6 +154,7 @@ class MainActivity : ComponentActivity() {
         } else if (intent?.getBooleanExtra("extra_open_performance_screen", false) == true) {
             PhonePerformanceForegroundService.startPerformanceMode(applicationContext)
         }
+        applyDeepLinkIntent(intent)
 
         val permissionsToRequest = mutableListOf<String>()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -228,28 +236,14 @@ class MainActivity : ComponentActivity() {
                     }
                 )
             } else {
-                // Section 4.1: Start destination is the Task Creation screen (Home)
-                var currentScreen by remember { mutableStateOf(PhoneDestination.HOME_TASK_CREATION) }
+                var currentScreen by currentScreenState
+                val triggerFilePicker by triggerShareHubPickerState
 
-                BackHandler(enabled = currentScreen == PhoneDestination.SETTINGS) {
+                BackHandler(enabled = currentScreen != PhoneDestination.HOME_TASK_CREATION) {
                     currentScreen = PhoneDestination.HOME_TASK_CREATION
                 }
 
-                when (currentScreen) {
-                PhoneDestination.HOME_TASK_CREATION -> {
-                    PhoneTaskCreationHomeScreen(
-                        allTasks = allTasks,
-                        onOpenSettings = { currentScreen = PhoneDestination.SETTINGS },
-                        onCreateTask = { title, subjectId, deadlineIso, onDone ->
-                            taskAndThemeManager.createTask(title, subjectId, deadlineIso, onDone)
-                        },
-                        onToggleTaskCompleted = { taskId, completed ->
-                            taskAndThemeManager.setTaskCompleted(taskId, completed)
-                        }
-                    )
-                }
-
-                PhoneDestination.SETTINGS -> {
+                if (currentScreen == PhoneDestination.SETTINGS) {
                     PhoneSettingsScreen(
                         hasNotificationPermission = hasPermission,
                         hasSmsPermission = hasSmsPermission,
@@ -377,11 +371,49 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                     )
+                } else {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(Color.Black)
+                            .systemBarsPadding()
+                    ) {
+                        Box(modifier = Modifier.weight(1f)) {
+                            when (currentScreen) {
+                                PhoneDestination.HOME_TASK_CREATION -> {
+                                    PhoneTaskCreationHomeScreen(
+                                        allTasks = allTasks,
+                                        onOpenSettings = { currentScreen = PhoneDestination.SETTINGS },
+                                        onCreateTask = { title, subjectId, deadlineIso, onDone ->
+                                            taskAndThemeManager.createTask(title, subjectId, deadlineIso, onDone)
+                                        },
+                                        onToggleTaskCompleted = { taskId, completed ->
+                                            taskAndThemeManager.setTaskCompleted(taskId, completed)
+                                        }
+                                    )
+                                }
+                                PhoneDestination.SHARE_HUB -> {
+                                    ShareHubScreen(
+                                        autoLaunchFilePicker = triggerFilePicker,
+                                        onAutoLaunchFilePickerConsumed = {
+                                            triggerShareHubPickerState.value = false
+                                        },
+                                        onOpenSettings = { currentScreen = PhoneDestination.SETTINGS }
+                                    )
+                                }
+                                PhoneDestination.SETTINGS -> Unit
+                            }
+                        }
+
+                        PhoneBottomNavBar(
+                            currentScreen = currentScreen,
+                            onSelect = { currentScreen = it }
+                        )
+                    }
                 }
             }
         }
     }
-}
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
@@ -390,6 +422,19 @@ class MainActivity : ComponentActivity() {
             PhonePerformanceForegroundService.endPerformanceMode(applicationContext)
         } else if (intent.getBooleanExtra("extra_open_performance_screen", false)) {
             PhonePerformanceForegroundService.startPerformanceMode(applicationContext)
+        }
+        applyDeepLinkIntent(intent)
+    }
+
+    private fun applyDeepLinkIntent(intent: Intent?) {
+        if (intent == null) return
+        when (intent.getStringExtra(EXTRA_OPEN_DESTINATION)) {
+            DEST_SHARE_HUB -> {
+                currentScreenState.value = PhoneDestination.SHARE_HUB
+                if (intent.getBooleanExtra(EXTRA_TRIGGER_FILE_PICKER, false)) {
+                    triggerShareHubPickerState.value = true
+                }
+            }
         }
     }
 
@@ -415,7 +460,15 @@ class MainActivity : ComponentActivity() {
         runCatching {
             TimetableWidgetProvider.updateAllWidgets(applicationContext)
             PcMonitorWidgetProvider.updateAllWidgets(applicationContext)
+            ShareHubWidgetProvider.updateAllWidgets(applicationContext)
         }
+    }
+
+    companion object {
+        const val EXTRA_OPEN_DESTINATION = "extra_open_destination"
+        const val EXTRA_TRIGGER_FILE_PICKER = "extra_trigger_file_picker"
+        const val DEST_SHARE_HUB = "share_hub"
+        const val DEST_FOCUS_TIMER = "focus_timer"
     }
 
     private fun refreshPermissionsAndBatteryExemption() {
@@ -496,7 +549,6 @@ private fun PhoneTaskCreationHomeScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(Color.Black)
-            .systemBarsPadding()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 20.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
@@ -1942,6 +1994,73 @@ private fun FilterToggleRow(
                 checkedThumbColor = Color.Black,
                 checkedTrackColor = Color(0xFF00E676)
             )
+        )
+    }
+}
+
+@Composable
+private fun PhoneBottomNavBar(
+    currentScreen: PhoneDestination,
+    onSelect: (PhoneDestination) -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(Color(0xFF101114))
+            .border(1.dp, Color(0xFF23252C), RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp))
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.SpaceEvenly,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        PhoneBottomNavItem(
+            label = "Tasks",
+            icon = Icons.Default.TaskAlt,
+            selected = currentScreen == PhoneDestination.HOME_TASK_CREATION,
+            onClick = { onSelect(PhoneDestination.HOME_TASK_CREATION) },
+            modifier = Modifier.weight(1f)
+        )
+        PhoneBottomNavItem(
+            label = "Share Hub",
+            icon = Icons.Default.Share,
+            selected = currentScreen == PhoneDestination.SHARE_HUB,
+            onClick = { onSelect(PhoneDestination.SHARE_HUB) },
+            modifier = Modifier.weight(1f)
+        )
+    }
+}
+
+@Composable
+private fun PhoneBottomNavItem(
+    label: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val activeColor = Color(0xFF63B8FF)
+    val inactiveColor = Color(0xFF8A8F99)
+    Row(
+        modifier = modifier
+            .clip(RoundedCornerShape(14.dp))
+            .background(if (selected) Color(0xFF1A2536) else Color.Transparent)
+            .clickable(onClick = onClick)
+            .padding(vertical = 10.dp, horizontal = 12.dp),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = label,
+            tint = if (selected) activeColor else inactiveColor,
+            modifier = Modifier.size(20.dp)
+        )
+        Spacer(Modifier.width(6.dp))
+        Text(
+            text = label,
+            color = if (selected) Color.White else inactiveColor,
+            fontSize = 13.sp,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            maxLines = 1
         )
     }
 }

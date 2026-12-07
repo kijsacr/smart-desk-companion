@@ -43,6 +43,9 @@ android {
         getByName("main") {
             java.srcDir("../shared/src/main/java")
         }
+        getByName("test") {
+            java.srcDir("../shared/src/test/java")
+        }
     }
 
     buildFeatures {
@@ -76,6 +79,9 @@ dependencies {
     implementation(platform(libs.firebase.bom))
     implementation(libs.firebase.database.ktx)
     implementation(libs.kotlinx.coroutines.android)
+    implementation(libs.okhttp)
+    implementation(libs.androidx.work.runtime.ktx)
 
+    testImplementation(libs.junit)
     debugImplementation(libs.androidx.ui.tooling)
 }

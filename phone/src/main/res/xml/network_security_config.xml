@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Allows cleartext HTTP so the phone can reach the laptop's Tailscale Share Hub
+    (plain HTTP encrypted inside Tailscale's WireGuard tunnel).
+    Android network-security-config cannot express CIDR ranges like 100.64.0.0/10,
+    so TailnetAddressValidator enforces in code (via an OkHttp interceptor) that
+    the Share Hub client ONLY ever connects to 100.64.0.0/10 or *.ts.net hosts.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>

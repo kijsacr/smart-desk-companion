@@ -11,6 +11,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.net.ConnectivityManager
 import android.net.Network
+import android.net.Uri
 import android.os.BatteryManager
 import android.os.Build
 import android.os.IBinder
@@ -18,7 +19,11 @@ import androidx.core.app.NotificationCompat
 import com.google.firebase.database.ServerValue
 import com.smartdesk.companion.phone.MainActivity
 import com.smartdesk.companion.phone.config.PhoneSyncPreferences
+import com.smartdesk.companion.phone.hub.HubPreferences
+import com.smartdesk.companion.phone.hub.ShareHubOutbox
+import com.smartdesk.companion.phone.hub.ShareHubRepository
 import com.smartdesk.companion.shared.AppConfigConstants
+import com.smartdesk.companion.shared.PerformanceStorageAndCacheManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -47,6 +52,7 @@ class PhonePresenceAndBatteryService : Service() {
     private var lastBatteryPublishedElapsedMs: Long = 0L
 
     private var heartbeatJob: Job? = null
+    private var hubPollJob: Job? = null
     private var connectivityManager: ConnectivityManager? = null
     private var networkCallbackRegistered: Boolean = false
 
@@ -54,6 +60,7 @@ class PhonePresenceAndBatteryService : Service() {
         override fun onAvailable(network: Network) {
             publishPresenceHeartbeatNow()
             publishPhoneBatteryNow()
+            restartHubPollLoop()
         }
     }
 
@@ -91,12 +98,20 @@ class PhonePresenceAndBatteryService : Service() {
         publishPresenceHeartbeatNow()
         publishPhoneBatteryNow()
         startHeartbeatLoop()
+        startHubPollLoop()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         startForeground(NOTIFICATION_ID, buildForegroundNotification())
-        publishPresenceHeartbeatNow()
-        publishPhoneBatteryNow()
+        if (intent?.action == ACTION_ENQUEUE_SHARED_CONTENT) {
+            handleSharedContentIntent(intent)
+        } else {
+            publishPresenceHeartbeatNow()
+            publishPhoneBatteryNow()
+            if (hubPollJob == null || hubPollJob?.isActive != true) {
+                startHubPollLoop()
+            }
+        }
         return START_STICKY
     }
 
@@ -132,6 +147,87 @@ class PhonePresenceAndBatteryService : Service() {
                 val nowMs = System.currentTimeMillis()
                 if (nowMs - lastBatteryPublishedElapsedMs >= AppConfigConstants.PHONE_BATTERY_HEARTBEAT_INTERVAL_MS) {
                     refreshBatteryFromSystemAndPublish()
+                }
+            }
+        }
+    }
+
+    private fun restartHubPollLoop() {
+        serviceScope.launch {
+            startHubPollLoop()
+        }
+    }
+
+    /**
+     * Battery-conscious Tailscale Share Hub long-poll loop running inside this existing
+     * `dataSync` foreground service (no extra FGS). Pauses while Performance Mode is active
+     * and backs off up to 5 minutes when the hub or Tailscale is unreachable.
+     */
+    private fun startHubPollLoop() {
+        hubPollJob?.cancel()
+        hubPollJob = serviceScope.launch(Dispatchers.IO) {
+            val hubPrefs = HubPreferences(applicationContext)
+            val backoffStepsMs = longArrayOf(10_000L, 30_000L, 60_000L, 120_000L, 300_000L)
+            var failureCount = 0
+
+            while (isActive) {
+                if (!hubPrefs.isPaired()) {
+                    delay(15_000L)
+                    continue
+                }
+                if (PerformanceStorageAndCacheManager.isPerformanceModeEnabled(applicationContext)) {
+                    delay(10_000L)
+                    continue
+                }
+                if (ShareHubRepository.isShareHubScreenVisible) {
+                    // Foreground Share Hub screen runs its own active long-poll loop
+                    delay(5_000L)
+                    continue
+                }
+
+                val pollRes = ShareHubRepository.pollOnce(applicationContext, timeoutSec = 25)
+                if (pollRes.isSuccess) {
+                    failureCount = 0
+                    val body = pollRes.getOrNull()
+                    if (body != null && (body.changed || body.rev > hubPrefs.getLastSeenRev())) {
+                        ShareHubRepository.refreshNow(
+                            context = applicationContext,
+                            fromBackgroundLoop = true
+                        )
+                    }
+                } else {
+                    ShareHubRepository.refreshNow(
+                        context = applicationContext,
+                        fromBackgroundLoop = true
+                    )
+                    val waitMs = backoffStepsMs[failureCount.coerceAtMost(backoffStepsMs.lastIndex)]
+                    failureCount++
+                    delay(waitMs)
+                }
+            }
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun handleSharedContentIntent(intent: Intent) {
+        val uris: ArrayList<Uri>? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            intent.getParcelableArrayListExtra(EXTRA_SHARED_URIS, Uri::class.java)
+        } else {
+            intent.getParcelableArrayListExtra(EXTRA_SHARED_URIS)
+        }
+        val sharedText = intent.getStringExtra(EXTRA_SHARED_TEXT)
+        val sharedSubject = intent.getStringExtra(EXTRA_SHARED_SUBJECT)
+
+        serviceScope.launch(Dispatchers.IO) {
+            if (!uris.isNullOrEmpty()) {
+                for (uri in uris) {
+                    runCatching {
+                        ShareHubOutbox.enqueueUri(applicationContext, uri, stageCopy = true)
+                    }
+                }
+            } else if (!sharedText.isNullOrBlank()) {
+                runCatching {
+                    ShareHubOutbox.enqueueSharedText(applicationContext, sharedText, sharedSubject)
                 }
             }
         }
@@ -221,6 +317,11 @@ class PhonePresenceAndBatteryService : Service() {
     companion object {
         private const val CHANNEL_ID = "smart_desk_phone_presence_channel"
         private const val NOTIFICATION_ID = 7201
+        const val ACTION_ENQUEUE_SHARED_CONTENT =
+            "com.smartdesk.companion.phone.action.ENQUEUE_SHARED_CONTENT"
+        const val EXTRA_SHARED_URIS = "extra_shared_uris"
+        const val EXTRA_SHARED_TEXT = "extra_shared_text"
+        const val EXTRA_SHARED_SUBJECT = "extra_shared_subject"
 
         fun start(context: Context) {
             runCatching {

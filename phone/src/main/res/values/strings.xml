@@ -8,4 +8,8 @@
     <string name="widget_pc_monitor_description">Toggles the full-screen CPU and RAM Resource Monitor on your Smart Desk tablet</string>
     <string name="widget_performance_mode_label">Performance Mode</string>
     <string name="widget_performance_mode_description">Toggles live chord &amp; lyric Performance Mode on phone and Smart Desk tablet</string>
+    <string name="share_to_hub_label">Send to Share Hub</string>
+    <string name="widget_share_hub_label">Share Hub</string>
+    <string name="widget_share_hub_description">Shows Share Hub connection status, new file count, and opens Share Hub directly</string>
+    <string name="widget_share_hub_send_files">Send files to Share Hub</string>
 </resources>

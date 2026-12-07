@@ -79,5 +79,6 @@ dependencies {
     implementation(libs.firebase.database.ktx)
     implementation(libs.kotlinx.coroutines.android)
 
+    testImplementation(libs.junit)
     debugImplementation(libs.androidx.ui.tooling)
 }

@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_share_hub_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@android:color/transparent"
+    android:padding="2dp">
+
+    <ImageView
+        android:id="@+id/widget_share_hub_canvas"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:contentDescription="@string/widget_share_hub_label"
+        android:scaleType="fitXY" />
+
+    <!-- Secondary '+' action touch target positioned over the right pill -->
+    <FrameLayout
+        android:id="@+id/widget_share_hub_add_button"
+        android:layout_width="48dp"
+        android:layout_height="match_parent"
+        android:layout_gravity="end|center_vertical"
+        android:contentDescription="@string/widget_share_hub_send_files" />
+
+</FrameLayout>
