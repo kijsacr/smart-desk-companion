@@ -18,10 +18,9 @@ Item {
 
     property string databaseUrl: "https://smart-desk-companion-cf7fd-default-rtdb.asia-southeast1.firebasedatabase.app"
     property string notificationsNode: "notifications"
+    property bool paneActive: true
 
     readonly property string cacheFilePath: "/tmp/smartdesk_phone_notifs_cache.json"
-    readonly property string seenFilePath: "/tmp/smartdesk_phone_notifs_seen.json"
-    readonly property string iconDirPath: "/tmp/smartdesk_app_icons"
 
     property var notificationsList: []
     property string lastPayloadFingerprint: ""
@@ -30,10 +29,7 @@ Item {
     property bool isConnected: true
     property string statusText: Tr.tr("Synced with Firebase")
 
-    implicitWidth: 840
-    implicitHeight: 420
-
-    // Persistent in-memory cache across tab switches & dashboard open/close (0ms startup!)
+    // Persistent in-memory cache across tab switches & dashboard open/close
     PersistentProperties {
         id: persistentCache
 
@@ -42,7 +38,7 @@ Item {
         reloadableId: "smartdesk_phone_notifications_v3"
     }
 
-    // Disk cache watched live (updated both by QML and the background desktop-notification daemon)
+    // Disk cache watched live (updated both by QML and smartdesk-notifd.service)
     FileView {
         id: diskCacheView
 
@@ -63,10 +59,11 @@ Item {
         }
     }
 
-    // Crisp vector SVG logos for phone apps (rendered natively by Qt SVG in the dashboard & exported for notify-send)
+    // Crisp vector SVG logos for phone apps (including yellow Snapchat ghost icon)
     readonly property var appLogoSvgs: ({
         "whatsapp": `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="16" fill="#25D366"/><path fill="#FFFFFF" d="M32.1 12C21.1 12 12.2 20.9 12.2 31.8c0 3.5.9 6.9 2.7 9.9L12 52l10.6-2.8c2.9 1.6 6.1 2.4 9.5 2.4 11 0 19.9-8.9 19.9-19.8C52 20.9 43.1 12 32.1 12zm11.6 28.1c-.5 1.4-2.8 2.6-4 2.8-1.1.2-2.5.3-4-.2-.9-.3-2.1-.7-3.6-1.4-6.4-2.8-10.6-9.2-10.9-9.6-.3-.4-2.6-3.5-2.6-6.6 0-3.1 1.6-4.7 2.2-5.3.6-.6 1.3-.8 1.7-.8.4 0 .8 0 1.2.1.4 0 .9-.1 1.4 1.1.5 1.3 1.8 4.4 2 4.7.2.3.3.7.1 1.1-.2.4-.3.7-.6 1-.3.4-.7.8-1 1.1-.3.3-.7.7-.3 1.3.4.6 1.7 2.8 3.6 4.5 2.5 2.2 4.6 2.9 5.2 3.2.6.3 1 .2 1.4-.2.4-.4 1.6-1.9 2-2.5.4-.6.9-.5 1.5-.3.6.2 3.8 1.8 4.4 2.1.6.3 1.1.5 1.2.8.2.3.2 1.7-.3 3.1z"/></svg>`,
         "instagram": `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><defs><linearGradient id="ig" x1="0%" y1="100%" x2="100%" y2="0%"><stop offset="0%" stop-color="#FEDA75"/><stop offset="25%" stop-color="#FA7E1E"/><stop offset="50%" stop-color="#D62976"/><stop offset="75%" stop-color="#962FBF"/><stop offset="100%" stop-color="#4F5BD5"/></linearGradient></defs><rect width="64" height="64" rx="16" fill="url(#ig)"/><rect x="14" y="14" width="36" height="36" rx="10" fill="none" stroke="#FFFFFF" stroke-width="3.8"/><circle cx="32" cy="32" r="8.8" fill="none" stroke="#FFFFFF" stroke-width="3.8"/><circle cx="42.5" cy="21.5" r="2.4" fill="#FFFFFF"/></svg>`,
+        "snapchat": `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="16" fill="#FFFC00"/><path fill="#FFFFFF" stroke="#111111" stroke-width="2.4" stroke-linejoin="round" d="M32 14c-6.8 0-11.2 4.5-11.2 11.4v3.4c-1.1.2-2.4-.2-3.4.5-.8.6-.7 1.8.2 2.4 1.1.7 2.4.9 3.1 1.6.5.6-.3 2.5-1.9 4.5-1.8 2.2-4.3 3.4-5.7 3.9-.9.3-1.2 1.2-.8 2 .6 1.2 2.9 1.8 5.2 2.2.5.1.8.6 1 1.4.2.9.8 1.2 1.7 1.2 1.1 0 2.5-.3 4.1-.3 1.7 0 3.1.9 4.5 1.8 1 .6 2 1 3.2 1s2.2-.4 3.2-1c1.4-.9 2.8-1.8 4.5-1.8 1.6 0 3 .3 4.1.3.9 0 1.5-.3 1.7-1.2.2-.8.5-1.3 1-1.4 2.3-.4 4.6-1 5.2-2.2.4-.8.1-1.7-.8-2-1.4-.5-3.9-1.7-5.7-3.9-1.6-2-2.4-3.9-1.9-4.5.7-.7 2-.9 3.1-1.6.9-.6 1-1.8.2-2.4-1-.7-2.3-.3-3.4-.5v-3.4C43.2 18.5 38.8 14 32 14z"/></svg>`,
         "gmail": `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="16" fill="#FFFFFF"/><path fill="#4285F4" d="M14 23.5v22c0 1.9 1.6 3.5 3.5 3.5H21V30.8l-7-5.3z"/><path fill="#34A853" d="M43 49h3.5c1.9 0 3.5-1.6 3.5-3.5v-22l-7 5.3V49z"/><path fill="#EA4335" d="M43 20.2L32 28.6 21 20.2V16l11 8.4L43 16v4.2z"/><path fill="#C5221F" d="M14 20.3v3.2l7 5.3V20.2l-3.1-2.4c-2.1-1.6-3.9-.2-3.9 2.5z"/><path fill="#FBBC04" d="M50 20.3c0-2.7-1.8-4.1-3.9-2.5L43 20.2v8.6l7-5.3v-3.2z"/></svg>`,
         "calendar": `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="16" fill="#FFFFFF"/><path fill="#4285F4" d="M15 15h24v10H15z"/><path fill="#EA4335" d="M39 15h10v10H39z"/><path fill="#FBBC04" d="M39 25h10v14H39z"/><path fill="#34A853" d="M15 39h24v10H15z"/><path fill="#1967D2" d="M15 25h10v14H15z"/><path fill="#34A853" d="M39 39h10l-10 10z"/><text x="32" y="37" text-anchor="middle" font-family="sans-serif" font-weight="bold" font-size="14" fill="#1A73E8">31</text></svg>`,
         "messages": `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="16" fill="#1A73E8"/><path fill="#8AB4F8" d="M22 17h24c2.8 0 5 2.2 5 5v14c0 2.8-2.2 5-5 5H27l-5 5V22c0-2.8 2.2-5 5-5z"/><path fill="#FFFFFF" d="M18 22h24c2.8 0 5 2.2 5 5v13c0 2.8-2.2 5-5 5H23l-7 6V27c0-2.8 2.2-5 5-5z"/><rect x="23" y="29" width="14" height="2.6" rx="1.3" fill="#1A73E8"/><rect x="23" y="34.5" width="10" height="2.6" rx="1.3" fill="#1A73E8"/></svg>`,
@@ -91,6 +88,8 @@ Item {
             return "whatsapp";
         if (p.indexOf("instagram") !== -1 || s.indexOf("instagram") !== -1)
             return "instagram";
+        if (p.indexOf("snapchat") !== -1 || s.indexOf("snapchat") !== -1)
+            return "snapchat";
         if (p.indexOf("calendar") !== -1)
             return "calendar";
         if (p.indexOf("gm") !== -1 || p.indexOf("gmail") !== -1)
@@ -127,6 +126,8 @@ Item {
             return "WhatsApp";
         if (p.indexOf("instagram") !== -1)
             return "Instagram";
+        if (p.indexOf("snapchat") !== -1)
+            return "Snapchat";
         if (p.indexOf("calendar") !== -1)
             return "Calendar";
         if (p.indexOf("gm") !== -1 || p.indexOf("gmail") !== -1)
@@ -239,8 +240,6 @@ Item {
         if (!Array.isArray(items))
             return;
 
-        // Build lookup of existing items by ID so unchanged items preserve JS object reference
-        // (keeps existing cards stable on screen while only newly arrived cards animate in!)
         const existingById = {};
         for (let i = 0; i < root.notificationsList.length; i++) {
             const ex = root.notificationsList[i];
@@ -353,168 +352,7 @@ Item {
         xhr.send();
     }
 
-    /**
-     * Ensures SVG app logo files exist in /tmp/smartdesk_app_icons and starts a lightweight
-     * single-instance background Python watcher so phone notifications pop up as desktop
-     * notifications AND keep the cache pre-warmed even while the top dashboard is closed.
-     */
-    function ensureBackgroundDesktopNotifier(): void {
-        const pyScript = `
-import os, sys, time, json, urllib.request, subprocess, fcntl
-
-LOCK_PATH = "/tmp/smartdesk_notif_daemon.lock"
-CACHE_PATH = "${root.cacheFilePath}"
-SEEN_PATH = "${root.seenFilePath}"
-ICON_DIR = "${root.iconDirPath}"
-DB_URL = "${root.cleanBaseUrl()}/${root.notificationsNode}.json"
-
-lock_fd = open(LOCK_PATH, "w")
-try:
-    fcntl.flock(lock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-except IOError:
-    sys.exit(0)
-
-os.makedirs(ICON_DIR, exist_ok=True)
-svgs = ${JSON.stringify(root.appLogoSvgs)}
-for k, v in svgs.items():
-    p = os.path.join(ICON_DIR, f"{k}.svg")
-    if not os.path.exists(p):
-        with open(p, "w") as f:
-            f.write(v)
-
-try:
-    with open(SEEN_PATH, "r") as f:
-        seen = set(json.load(f))
-    first_run = False
-except Exception:
-    seen = set()
-    first_run = True
-
-def resolve_key(pkg, is_otp, source):
-    p = (pkg or "").lower()
-    s = (source or "").lower()
-    if "whatsapp" in p or "whatsapp" in s: return "whatsapp"
-    if "instagram" in p or "instagram" in s: return "instagram"
-    if "calendar" in p: return "calendar"
-    if "gm" in p or "gmail" in p: return "gmail"
-    if "telegram" in p: return "telegram"
-    if "discord" in p: return "discord"
-    if "youtube" in p: return "youtube"
-    if "swiggy" in p or "swiggy" in s: return "swiggy"
-    if "zomato" in p or "zomato" in s: return "zomato"
-    if "messaging" in p or "mms" in p or "sms" in p: return "messages"
-    if "dialer" in p or "incallui" in p or "telecom" in p or "phone" in p: return "phone"
-    if is_otp: return "otp"
-    return "default"
-
-def app_name(pkg, is_otp, source):
-    if is_otp: return f"OTP • {source}" if source else "OTP Alert"
-    p = (pkg or "").lower()
-    if "whatsapp" in p: return "WhatsApp"
-    if "instagram" in p: return "Instagram"
-    if "calendar" in p: return "Calendar"
-    if "gm" in p or "gmail" in p: return "Gmail"
-    if "telegram" in p: return "Telegram"
-    if "discord" in p: return "Discord"
-    if "youtube" in p: return "YouTube"
-    if "swiggy" in p: return "Swiggy"
-    if "zomato" in p: return "Zomato"
-    if "messaging" in p or "mms" in p or "sms" in p: return "Messages"
-    if "dialer" in p or "incallui" in p or "telecom" in p or "phone" in p: return "Phone Call"
-    last = (pkg or "App").split(".")[-1] or "Notification"
-    return last[:1].upper() + last[1:]
-
-def fmt_otp(code):
-    d = "".join(ch for ch in (code or "") if ch.isdigit())
-    if len(d) == 6: return d[:3] + " " + d[3:]
-    if len(d) == 8: return d[:4] + " " + d[4:]
-    return d or code
-
-last_cache_str = ""
-while True:
-    try:
-        req = urllib.request.Request(DB_URL, headers={"Accept": "application/json"})
-        with urllib.request.urlopen(req, timeout=4) as resp:
-            raw = resp.read().decode("utf-8").strip()
-            data = json.loads(raw) if raw else None
-        items = []
-        if isinstance(data, dict):
-            entries = [("root", data)] if ("packageName" in data and "title" in data) else list(data.items())
-            idx = 0
-            for k, obj in entries:
-                if not isinstance(obj, dict): continue
-                pkg = str(obj.get("packageName") or "")
-                if "spotify" in pkg.lower(): continue
-                is_otp = obj.get("isOtp") is True
-                source = str(obj.get("source") or "")
-                otp = str(obj.get("otp") or "")
-                sent_at = int(obj.get("sentAt") or 0)
-                idx += 1
-                epoch = int(obj.get("epochMillis") or sent_at or idx)
-                raw_t = str(obj.get("title") or "")
-                raw_m = str(obj.get("message") or "")
-                ts = str(obj.get("timestamp") or "")
-                title = (source or raw_t or "OTP") if is_otp else raw_t
-                msg = fmt_otp(otp or raw_m) if is_otp else raw_m
-                if not title.strip() and not msg.strip(): continue
-                akey = resolve_key(pkg, is_otp, source or title)
-                aname = app_name(pkg, is_otp, source or title)
-                items.append({
-                    "id": str(k),
-                    "packageName": pkg or "android.system",
-                    "title": title or "Notification",
-                    "message": msg,
-                    "timestamp": ts,
-                    "epochMillis": epoch,
-                    "isOtp": is_otp,
-                    "source": source or title,
-                    "otp": otp or (raw_m if is_otp else ""),
-                    "appKey": akey,
-                    "appName": aname
-                })
-        items.sort(key=lambda x: x["epochMillis"], reverse=True)
-        cache_str = json.dumps(items)
-        if cache_str != last_cache_str:
-            last_cache_str = cache_str
-            tmp_c = CACHE_PATH + ".tmp"
-            with open(tmp_c, "w") as f:
-                f.write(cache_str)
-            os.replace(tmp_c, CACHE_PATH)
-
-        seen_dirty = False
-        now_ms = int(time.time() * 1000)
-        for it in items:
-            sig = f"{it['id']}_{it['epochMillis']}"
-            if sig not in seen:
-                seen.add(sig)
-                seen_dirty = True
-                if not first_run or (it["epochMillis"] > 0 and abs(now_ms - it["epochMillis"]) < 25000):
-                    icon_file = os.path.join(ICON_DIR, f"{it['appKey']}.svg")
-                    summary = f"OTP • {it['title']}" if it["isOtp"] else f"{it['title']} ({it['appName']})"
-                    body = f"Verification code: {it['message']}" if it["isOtp"] else it["message"]
-                    urg = "critical" if it["isOtp"] else "normal"
-                    subprocess.Popen([
-                        "notify-send",
-                        "-a", it["appName"],
-                        "-u", urg,
-                        "-i", icon_file,
-                        "-h", f"STRING:image-path:{icon_file}",
-                        summary,
-                        body
-                    ])
-        first_run = False
-        if seen_dirty:
-            with open(SEEN_PATH, "w") as f:
-                json.dump(list(seen)[-200:], f)
-    except Exception:
-        pass
-    time.sleep(2.5)
-`;
-        Quickshell.execDetached(["python3", "-c", pyScript]);
-    }
-
     Component.onCompleted: {
-        // 1. Instantly populate notificationsList from in-memory PersistentProperties (0ms delay!)
         if (persistentCache.cachedJson) {
             try {
                 const cached = JSON.parse(persistentCache.cachedJson);
@@ -523,16 +361,11 @@ while True:
                 }
             } catch (e) {}
         }
-
-        // 2. Ensure background desktop notification watcher & SVG icons are active
-        root.ensureBackgroundDesktopNotifier();
-
-        // 3. Fetch latest state from Firebase
         root.fetchNotifications();
     }
 
-    onVisibleChanged: {
-        if (visible)
+    onPaneActiveChanged: {
+        if (paneActive)
             root.fetchNotifications();
     }
 
@@ -541,51 +374,51 @@ while True:
 
         interval: 2500
         repeat: true
-        running: root.visible
+        running: root.visible && root.paneActive
         onTriggered: root.fetchNotifications()
     }
 
     ColumnLayout {
         anchors.fill: parent
-        anchors.margins: Tokens.padding.medium
-        spacing: Tokens.spacing.medium
+        spacing: Tokens.spacing.small
 
-        // Top Header Bar
+        // Header Bar
         RowLayout {
             Layout.fillWidth: true
-            spacing: Tokens.spacing.medium
+            spacing: Tokens.spacing.small
 
             StyledRect {
-                implicitWidth: 42
-                implicitHeight: 42
+                implicitWidth: 36
+                implicitHeight: 36
                 radius: Tokens.rounding.medium
                 color: Colours.palette.m3primaryContainer
 
                 MaterialIcon {
                     anchors.centerIn: parent
                     text: "notifications_active"
-                    fontStyle: Tokens.font.icon.large
+                    fontStyle: Tokens.font.icon.medium
                     color: Colours.palette.m3onPrimaryContainer
                     fill: 1
                 }
             }
 
             ColumnLayout {
-                spacing: 2
+                Layout.fillWidth: true
+                spacing: 1
 
                 RowLayout {
                     spacing: Tokens.spacing.small
 
                     StyledText {
-                        text: Tr.tr("Phone Notifications")
-                        font: Tokens.font.title.builders.medium.weight(Font.DemiBold).build()
+                        text: Tr.tr("Notifications")
+                        font: Tokens.font.title.builders.small.weight(Font.DemiBold).build()
                         color: Colours.palette.m3onSurface
                     }
 
                     StyledRect {
                         visible: root.notificationsList.length > 0
-                        implicitWidth: countText.implicitWidth + Tokens.padding.small * 2
-                        implicitHeight: countText.implicitHeight + 4
+                        implicitWidth: countText.implicitWidth + Tokens.padding.small * 1.6
+                        implicitHeight: countText.implicitHeight + 2
                         radius: Tokens.rounding.full
                         color: Colours.palette.m3primary
 
@@ -604,22 +437,21 @@ while True:
                     spacing: Tokens.spacing.extraSmall
 
                     StyledRect {
-                        implicitWidth: 8
-                        implicitHeight: 8
+                        implicitWidth: 7
+                        implicitHeight: 7
                         radius: Tokens.rounding.full
                         color: root.isConnected ? Colours.palette.m3primary : Colours.palette.m3error
                     }
 
                     StyledText {
+                        Layout.fillWidth: true
                         text: root.statusText
                         font: Tokens.font.body.small
                         color: Colours.palette.m3onSurfaceVariant
+                        elide: Text.ElideRight
+                        maximumLineCount: 1
                     }
                 }
-            }
-
-            Item {
-                Layout.fillWidth: true
             }
 
             IconButton {
@@ -629,11 +461,11 @@ while True:
                 onClicked: root.fetchNotifications()
             }
 
-            IconTextButton {
+            IconButton {
                 visible: root.notificationsList.length > 0
                 icon: "clear_all"
-                text: Tr.tr("Dismiss All")
-                type: IconTextButton.Tonal
+                type: IconButton.Tonal
+                isRound: true
                 onClicked: root.dismissAllNotifications()
             }
         }
@@ -643,7 +475,6 @@ while True:
             Layout.fillWidth: true
             Layout.fillHeight: true
 
-            // Empty State
             Loader {
                 anchors.centerIn: parent
                 active: root.notificationsList.length === 0
@@ -655,7 +486,7 @@ while True:
                     MaterialShape {
                         Layout.alignment: Qt.AlignHCenter
                         color: Colours.palette.m3surfaceContainerHigh
-                        implicitSize: emptyIcon.implicitHeight + Tokens.padding.extraLarge * 1.6
+                        implicitSize: emptyIcon.implicitHeight + Tokens.padding.extraLarge * 1.2
                         shape: MaterialShape.ClamShell
 
                         MaterialIcon {
@@ -663,7 +494,7 @@ while True:
 
                             anchors.centerIn: parent
                             text: "notifications_off"
-                            fontStyle: Tokens.font.icon.builders.extraLarge.scale(1.6).build()
+                            fontStyle: Tokens.font.icon.builders.extraLarge.scale(1.3).build()
                             color: Colours.palette.m3onSurfaceVariant
                         }
                     }
@@ -671,20 +502,19 @@ while True:
                     StyledText {
                         Layout.alignment: Qt.AlignHCenter
                         text: Tr.tr("All caught up")
-                        font: Tokens.font.title.large
+                        font: Tokens.font.title.medium
                         color: Colours.palette.m3onSurface
                     }
 
                     StyledText {
                         Layout.alignment: Qt.AlignHCenter
-                        text: Tr.tr("Incoming notifications from your phone will appear here")
-                        font: Tokens.font.body.medium
+                        text: Tr.tr("Phone alerts appear here")
+                        font: Tokens.font.body.small
                         color: Colours.palette.m3onSurfaceVariant
                     }
                 }
             }
 
-            // Scrollable Notification Cards
             ClippingRectangle {
                 anchors.fill: parent
                 visible: root.notificationsList.length > 0
@@ -721,13 +551,13 @@ while True:
                                 readonly property bool isOtpCard: modelData.isOtp === true
                                 property bool isDismissing: false
                                 property real enterOpacity: 0
-                                property real enterOffsetY: modelData.isLiveArrival ? -18 : 12
+                                property real enterOffsetY: modelData.isLiveArrival ? -16 : 10
                                 property real enterOffsetX: 0
                                 property real enterScale: modelData.isLiveArrival ? 0.94 : 0.98
 
                                 Layout.fillWidth: true
-                                implicitHeight: cardRow.implicitHeight + Tokens.padding.medium * 2
-                                radius: Tokens.rounding.large
+                                implicitHeight: cardRow.implicitHeight + Tokens.padding.small * 2
+                                radius: Tokens.rounding.medium
                                 color: isOtpCard ? Colours.palette.m3tertiaryContainer : Colours.tPalette.m3surfaceContainer
 
                                 opacity: enterOpacity
@@ -738,11 +568,7 @@ while True:
                                 }
 
                                 Component.onCompleted: {
-                                    if (modelData.isLiveArrival) {
-                                        staggerTimer.interval = 10;
-                                    } else {
-                                        staggerTimer.interval = Math.min(index * 35, 160);
-                                    }
+                                    staggerTimer.interval = modelData.isLiveArrival ? 10 : Math.min(index * 30, 140);
                                     staggerTimer.start();
                                 }
 
@@ -793,35 +619,31 @@ while True:
                                     id: cardRow
 
                                     anchors.fill: parent
-                                    anchors.margins: Tokens.padding.medium
-                                    spacing: Tokens.spacing.medium
+                                    anchors.margins: Tokens.padding.small
+                                    spacing: Tokens.spacing.small
 
-                                    // App Logo Badge with vector brand icon + optional OTP key corner badge
                                     Item {
                                         Layout.alignment: Qt.AlignTop
-                                        implicitWidth: 46
-                                        implicitHeight: 46
+                                        implicitWidth: 38
+                                        implicitHeight: 38
 
                                         Image {
-                                            id: appLogoImg
-
                                             anchors.fill: parent
                                             source: notifCard.modelData.logoDataUri
-                                            sourceSize: Qt.size(92, 92)
+                                            sourceSize: Qt.size(76, 76)
                                             fillMode: Image.PreserveAspectFit
                                             smooth: true
                                             mipmap: true
                                         }
 
-                                        // Small corner key badge when an OTP came from SMS/Gmail/WhatsApp
                                         StyledRect {
                                             visible: notifCard.isOtpCard
                                             anchors.right: parent.right
                                             anchors.bottom: parent.bottom
                                             anchors.rightMargin: -2
                                             anchors.bottomMargin: -2
-                                            implicitWidth: 20
-                                            implicitHeight: 20
+                                            implicitWidth: 18
+                                            implicitHeight: 18
                                             radius: Tokens.rounding.full
                                             color: Colours.palette.m3tertiary
                                             border.width: 2
@@ -837,14 +659,13 @@ while True:
                                         }
                                     }
 
-                                    // Title, App Pill, Timestamp & Message Body
                                     ColumnLayout {
                                         Layout.fillWidth: true
-                                        spacing: 4
+                                        spacing: 2
 
                                         RowLayout {
                                             Layout.fillWidth: true
-                                            spacing: Tokens.spacing.small
+                                            spacing: Tokens.spacing.extraSmall
 
                                             StyledText {
                                                 Layout.fillWidth: true
@@ -856,8 +677,8 @@ while True:
                                             }
 
                                             StyledRect {
-                                                implicitWidth: appTagText.implicitWidth + Tokens.padding.small * 1.6
-                                                implicitHeight: appTagText.implicitHeight + 4
+                                                implicitWidth: appTagText.implicitWidth + Tokens.padding.small
+                                                implicitHeight: appTagText.implicitHeight + 2
                                                 radius: Tokens.rounding.small
                                                 color: notifCard.isOtpCard ? Colours.palette.m3tertiary : Colours.palette.m3surfaceContainerHighest
 
@@ -883,7 +704,7 @@ while True:
                                         StyledText {
                                             Layout.fillWidth: true
                                             text: notifCard.modelData.message
-                                            font: notifCard.isOtpCard ? Tokens.font.title.builders.large.weight(Font.Bold).build() : Tokens.font.body.medium
+                                            font: notifCard.isOtpCard ? Tokens.font.title.builders.medium.weight(Font.Bold).build() : Tokens.font.body.small
                                             color: notifCard.isOtpCard ? Colours.palette.m3onTertiaryContainer : Colours.palette.m3onSurfaceVariant
                                             wrapMode: Text.Wrap
                                             maximumLineCount: 3
@@ -891,7 +712,6 @@ while True:
                                         }
                                     }
 
-                                    // Dismiss Single Notification Button (smoothly slides/fades card out)
                                     IconButton {
                                         Layout.alignment: Qt.AlignVCenter
                                         icon: "close"

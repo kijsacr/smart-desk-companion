@@ -1,5 +1,7 @@
 pragma ComponentBehavior: Bound
 
+import "phone"
+import "sharehub"
 import QtQuick
 import QtQuick.Layouts
 import Quickshell
@@ -25,15 +27,21 @@ Item {
                 enabled: Config.dashboard.showDashboard
             },
             {
-                component: notificationsComponent,
-                iconName: "notifications",
-                text: Tr.tr("Notifications"),
+                component: phoneComponent,
+                iconName: "smartphone",
+                text: Tr.tr("Phone"),
                 enabled: true
             },
             {
                 component: tasksComponent,
                 iconName: "task_alt",
                 text: Tr.tr("Tasks"),
+                enabled: true
+            },
+            {
+                component: shareHubComponent,
+                iconName: "share",
+                text: Tr.tr("Share Hub"),
                 enabled: true
             },
             {
@@ -57,6 +65,9 @@ Item {
         ];
         return allTabs.filter(tab => tab.enabled);
     }
+
+    readonly property int phoneIndex: dashboardTabs.findIndex(tab => tab.component === phoneComponent)
+    readonly property int shareHubIndex: dashboardTabs.findIndex(tab => tab.component === shareHubComponent)
 
     readonly property real nonAnimWidth: view.implicitWidth + viewWrapper.anchors.margins * 2
     readonly property real nonAnimHeight: tabs.implicitHeight + tabs.anchors.topMargin + view.implicitHeight + viewWrapper.anchors.margins * 2
@@ -175,15 +186,25 @@ Item {
             }
 
             Component {
-                id: notificationsComponent
+                id: phoneComponent
 
-                PhoneNotificationsTab {}
+                PhoneTab {
+                    paneActive: root.screenState.dashboard && root.screenState.dashboardTab === root.phoneIndex
+                }
             }
 
             Component {
                 id: tasksComponent
 
                 PhoneTasksTab {}
+            }
+
+            Component {
+                id: shareHubComponent
+
+                ShareHubTab {
+                    paneActive: root.screenState.dashboard && root.screenState.dashboardTab === root.shareHubIndex
+                }
             }
 
             Component {

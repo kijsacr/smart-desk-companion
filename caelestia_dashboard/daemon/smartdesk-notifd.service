@@ -1,0 +1,15 @@
+[Unit]
+Description=Smart Desk Companion Desktop Notification Daemon
+After=graphical-session.target network-online.target
+Wants=graphical-session.target
+
+[Service]
+Type=simple
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/usr/bin/python3 %h/.local/share/smartdesk/smartdesk_notifd.py
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+
+[Install]
+WantedBy=graphical-session.target default.target

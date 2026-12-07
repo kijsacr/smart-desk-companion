@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import Quickshell
+import Quickshell.Io
 import Caelestia
 import Caelestia.Config
 import Caelestia.I18n
@@ -24,6 +25,25 @@ Item {
             else
                 // TRANSLATORS: %1 = a file path
                 Quickshell.execDetached(["notify-send", "-a", "caelestia-shell", "-u", "critical", Tr.tr("Unable to change profile picture"), Tr.tr("Failed to change profile picture to %1").arg(Paths.shortenHome(path))]);
+        }
+    }
+
+    // IPC shortcut to open the dashboard straight on the Share Hub or Phone tab:
+    //   caelestia shell sharehub open
+    //   caelestia shell sharehub openPhone
+    IpcHandler {
+        target: "sharehub"
+
+        function open(): void {
+            const idx = Config.dashboard.showDashboard ? 3 : 2;
+            root.screenState.dashboardTab = idx;
+            root.screenState.dashboard = true;
+        }
+
+        function openPhone(): void {
+            const idx = Config.dashboard.showDashboard ? 1 : 0;
+            root.screenState.dashboardTab = idx;
+            root.screenState.dashboard = true;
         }
     }
 
