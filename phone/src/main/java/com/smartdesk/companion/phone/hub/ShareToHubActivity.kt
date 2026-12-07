@@ -5,6 +5,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Parcelable
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import com.smartdesk.companion.phone.service.PhonePresenceAndBatteryService
@@ -89,16 +90,16 @@ class ShareToHubActivity : ComponentActivity() {
     }
 
     @Suppress("DEPRECATION")
-    private fun <T> getParcelableExtraCompat(intent: Intent, name: String, clazz: Class<T>): T? {
+    private fun <T : Parcelable> getParcelableExtraCompat(intent: Intent, name: String, clazz: Class<T>): T? {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             intent.getParcelableExtra(name, clazz)
         } else {
-            intent.getParcelableExtra(name) as? T
+            intent.getParcelableExtra(name)
         }
     }
 
     @Suppress("DEPRECATION")
-    private fun <T> getParcelableArrayListExtraCompat(
+    private fun <T : Parcelable> getParcelableArrayListExtraCompat(
         intent: Intent,
         name: String,
         clazz: Class<T>
