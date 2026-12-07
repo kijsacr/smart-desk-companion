@@ -6,7 +6,9 @@ import com.google.firebase.database.DataSnapshot
 import com.google.firebase.database.DatabaseError
 import com.google.firebase.database.DatabaseReference
 import com.google.firebase.database.FirebaseDatabase
+import com.google.firebase.database.MutableData
 import com.google.firebase.database.ServerValue
+import com.google.firebase.database.Transaction
 import com.google.firebase.database.ValueEventListener
 import com.smartdesk.companion.shared.AppConfigConstants
 import com.smartdesk.companion.shared.BatteryAutomationStatus
@@ -23,6 +25,11 @@ import com.smartdesk.companion.shared.PhoneDndPayload
 import com.smartdesk.companion.shared.PixelShiftRing
 import com.smartdesk.companion.shared.TaskItem
 import com.smartdesk.companion.shared.TaskScheduleLogic
+import com.smartdesk.companion.shared.TimerConfig
+import com.smartdesk.companion.shared.TimerEngine
+import com.smartdesk.companion.shared.TimerPhase
+import com.smartdesk.companion.shared.TimerState
+import com.smartdesk.companion.shared.TimerStatus
 import com.smartdesk.companion.shared.TimetableData
 import com.smartdesk.companion.shared.TimetableMode
 import com.smartdesk.companion.tablet.model.NotificationPayload
@@ -140,6 +147,16 @@ class FirebaseNotificationSyncManager(context: Context) {
     private val _statusMessage = MutableStateFlow("Initializing Firebase listener...")
     val statusMessage: StateFlow<String> = _statusMessage.asStateFlow()
 
+    // Pomodoro / Focus Timer sync state (timer/state & config/timer)
+    private val _timerState = MutableStateFlow(TimerState())
+    val timerState: StateFlow<TimerState> = _timerState.asStateFlow()
+
+    private val _timerConfig = MutableStateFlow(TimerConfig())
+    val timerConfig: StateFlow<TimerConfig> = _timerConfig.asStateFlow()
+
+    private val _timerSyncError = MutableStateFlow<String?>(null)
+    val timerSyncError: StateFlow<String?> = _timerSyncError.asStateFlow()
+
     @Volatile
     private var serverTimeOffsetMs: Long = 0L
 
@@ -185,6 +202,10 @@ class FirebaseNotificationSyncManager(context: Context) {
     private var serverOffsetListener: ValueEventListener? = null
     private var connectedInfoRef: DatabaseReference? = null
     private var connectedInfoListener: ValueEventListener? = null
+    private var timerStateRef: DatabaseReference? = null
+    private var timerStateListener: ValueEventListener? = null
+    private var timerConfigRef: DatabaseReference? = null
+    private var timerConfigListener: ValueEventListener? = null
 
     init {
         connectToDatabase()
@@ -332,6 +353,43 @@ class FirebaseNotificationSyncManager(context: Context) {
             ref.addValueEventListener(listener)
             activeRef = ref
             activeListener = listener
+
+            // Pomodoro / Focus Timer listeners (timer/state & config/timer)
+            val tCfgRef = database.getReference(AppConfigConstants.FIREBASE_TIMER_CONFIG_PATH)
+            val tCfgListener = object : ValueEventListener {
+                override fun onDataChange(snapshot: DataSnapshot) {
+                    _timerSyncError.value = null
+                    _timerConfig.value = parseTimerConfigSnapshot(snapshot)
+                }
+
+                override fun onCancelled(error: DatabaseError) {
+                    _timerSyncError.value = "Timer config unavailable: ${error.message}"
+                }
+            }
+            tCfgRef.addValueEventListener(tCfgListener)
+            timerConfigRef = tCfgRef
+            timerConfigListener = tCfgListener
+
+            val tStateRef = database.getReference(AppConfigConstants.FIREBASE_TIMER_STATE_PATH)
+            val tStateListener = object : ValueEventListener {
+                override fun onDataChange(snapshot: DataSnapshot) {
+                    _timerSyncError.value = null
+                    val parsed = parseTimerStateSnapshot(snapshot, _timerConfig.value)
+                    _timerState.value = parsed
+                    val now = System.currentTimeMillis() + serverTimeOffsetMs
+                    if (TimerEngine.isStaleFinished(parsed, now)) {
+                        // Stale (>60s past endsAt): advance cleanly without playing alerts
+                        completeTimerPhaseIfCurrent(expectedRev = parsed.rev)
+                    }
+                }
+
+                override fun onCancelled(error: DatabaseError) {
+                    _timerSyncError.value = "Timer sync unavailable: ${error.message}"
+                }
+            }
+            tStateRef.addValueEventListener(tStateListener)
+            timerStateRef = tStateRef
+            timerStateListener = tStateListener
 
             // 2. Read-only Tasks listener (/tasks)
             val tRef = database.getReference(AppConfigConstants.FIREBASE_TASKS_NODE)
@@ -719,6 +777,94 @@ class FirebaseNotificationSyncManager(context: Context) {
         }
     }
 
+    fun completeTimerPhaseIfCurrent(expectedRev: Long) {
+        val ref = timerStateRef ?: return
+        val cfg = _timerConfig.value
+        val fallbackCurrent = _timerState.value
+        val now = System.currentTimeMillis() + serverTimeOffsetMs
+        runCatching {
+            ref.runTransaction(object : Transaction.Handler {
+                override fun doTransaction(mutableData: MutableData): Transaction.Result {
+                    val liveRev = (mutableData.child("rev").value as? Number)?.toLong() ?: 0L
+                    val liveStatus = TimerStatus.fromWire(mutableData.child("status").value as? String)
+                    if (liveRev != expectedRev || liveStatus != TimerStatus.RUNNING) {
+                        return Transaction.abort()
+                    }
+                    val livePhase = TimerPhase.fromWire(mutableData.child("phase").value as? String)
+                    val liveCycle = (mutableData.child("cycle").value as? Number)?.toInt() ?: fallbackCurrent.cycle
+                    val liveState = fallbackCurrent.copy(
+                        status = liveStatus,
+                        phase = livePhase,
+                        cycle = liveCycle,
+                        rev = liveRev
+                    )
+                    val next = TimerEngine.completePhase(
+                        current = liveState,
+                        config = cfg,
+                        serverNowMs = now,
+                        updatedBy = "tablet"
+                    )
+                    mutableData.value = next.toFirebaseMap()
+                    return Transaction.success(mutableData)
+                }
+
+                override fun onComplete(
+                    error: DatabaseError?,
+                    committed: Boolean,
+                    currentData: DataSnapshot?
+                ) {
+                    if (error != null) {
+                        _timerSyncError.value = "Timer sync error: ${error.message}"
+                    }
+                }
+            })
+        }
+    }
+
+    private fun parseTimerConfigSnapshot(snapshot: DataSnapshot): TimerConfig {
+        if (!snapshot.exists()) return TimerConfig()
+        val def = TimerConfig()
+        return TimerConfig(
+            focusMin = (snapshot.child("focusMin").value as? Number)?.toInt() ?: def.focusMin,
+            shortBreakMin = (snapshot.child("shortBreakMin").value as? Number)?.toInt() ?: def.shortBreakMin,
+            longBreakMin = (snapshot.child("longBreakMin").value as? Number)?.toInt() ?: def.longBreakMin,
+            cyclesBeforeLongBreak = (snapshot.child("cyclesBeforeLongBreak").value as? Number)?.toInt()
+                ?: def.cyclesBeforeLongBreak,
+            pomodoroCycles = (snapshot.child("pomodoroCycles").value as? Boolean) ?: def.pomodoroCycles,
+            autoStartNextPhase = (snapshot.child("autoStartNextPhase").value as? Boolean) ?: def.autoStartNextPhase,
+            soundOnComplete = (snapshot.child("soundOnComplete").value as? Boolean) ?: def.soundOnComplete,
+            suppressTabletNotificationsDuringFocus =
+                (snapshot.child("suppressTabletNotificationsDuringFocus").value as? Boolean)
+                    ?: def.suppressTabletNotificationsDuringFocus
+        )
+    }
+
+    private fun parseTimerStateSnapshot(snapshot: DataSnapshot, config: TimerConfig): TimerState {
+        val defaultDur = config.durationMsFor(TimerPhase.FOCUS)
+        if (!snapshot.exists()) {
+            return TimerState(
+                status = TimerStatus.IDLE,
+                phase = TimerPhase.FOCUS,
+                totalMs = defaultDur,
+                remainingMs = defaultDur,
+                cyclesBeforeLongBreak = config.cyclesBeforeLongBreak
+            )
+        }
+        return TimerState(
+            status = TimerStatus.fromWire(snapshot.child("status").value as? String),
+            phase = TimerPhase.fromWire(snapshot.child("phase").value as? String),
+            totalMs = (snapshot.child("totalMs").value as? Number)?.toLong() ?: defaultDur,
+            endsAt = (snapshot.child("endsAt").value as? Number)?.toLong() ?: 0L,
+            remainingMs = (snapshot.child("remainingMs").value as? Number)?.toLong() ?: defaultDur,
+            cycle = (snapshot.child("cycle").value as? Number)?.toInt() ?: 1,
+            cyclesBeforeLongBreak = (snapshot.child("cyclesBeforeLongBreak").value as? Number)?.toInt()
+                ?: config.cyclesBeforeLongBreak,
+            rev = (snapshot.child("rev").value as? Number)?.toLong() ?: 0L,
+            updatedBy = (snapshot.child("updatedBy").value as? String) ?: "phone",
+            updatedAt = (snapshot.child("updatedAt").value as? Number)?.toLong() ?: 0L
+        )
+    }
+
     fun release() {
         detachCurrentListener()
     }
@@ -791,6 +937,14 @@ class FirebaseNotificationSyncManager(context: Context) {
         connectedInfoListener?.let { l -> runCatching { connectedInfoRef?.removeEventListener(l) } }
         connectedInfoRef = null
         connectedInfoListener = null
+
+        timerStateListener?.let { l -> runCatching { timerStateRef?.removeEventListener(l) } }
+        timerStateRef = null
+        timerStateListener = null
+
+        timerConfigListener?.let { l -> runCatching { timerConfigRef?.removeEventListener(l) } }
+        timerConfigRef = null
+        timerConfigListener = null
     }
 
     companion object {

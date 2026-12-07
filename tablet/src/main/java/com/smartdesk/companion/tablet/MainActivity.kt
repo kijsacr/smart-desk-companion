@@ -87,6 +87,9 @@ class MainActivity : ComponentActivity() {
             val serverTimeOffsetMs by syncManager.serverTimeOffset.collectAsState()
             val syncStatus by syncManager.connectionStatus.collectAsState()
             val syncStatusMessage by syncManager.statusMessage.collectAsState()
+            val timerState by syncManager.timerState.collectAsState()
+            val timerConfig by syncManager.timerConfig.collectAsState()
+            val timerSyncError by syncManager.timerSyncError.collectAsState()
             val mediaState by mediaControllerManager.playbackState.collectAsState()
             val isScreenOffByProximity by TabletBatteryProtectionService.isScreenOffByProximity.collectAsState()
 
@@ -173,6 +176,12 @@ class MainActivity : ComponentActivity() {
                     syncStatus = syncStatus,
                     syncStatusMessage = syncStatusMessage,
                     mediaState = mediaState,
+                    timerState = timerState,
+                    timerConfig = timerConfig,
+                    timerSyncError = timerSyncError,
+                    onTimerPhaseFinished = { rev, _ ->
+                        syncManager.completeTimerPhaseIfCurrent(expectedRev = rev)
+                    },
                     initialDatabaseUrl = syncManager.getDatabaseUrl(),
                     initialNodePath = syncManager.getNodePath(),
                     onDismissAllNotifications = { syncManager.dismissAllNotifications() },

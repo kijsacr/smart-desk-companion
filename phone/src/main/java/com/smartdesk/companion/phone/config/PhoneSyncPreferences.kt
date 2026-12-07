@@ -278,6 +278,13 @@ class PhoneSyncPreferences(private val context: Context) {
     fun resolveAlexaStatusReference(): DatabaseReference =
         resolveFirebaseDatabase().getReference(AppConfigConstants.FIREBASE_ALEXA_STATUS_PATH)
 
+    // Pomodoro / Focus Timer Firebase references (phone & tablet only)
+    fun resolveTimerStateReference(): DatabaseReference =
+        resolveFirebaseDatabase().getReference(AppConfigConstants.FIREBASE_TIMER_STATE_PATH)
+
+    fun resolveTimerConfigReference(): DatabaseReference =
+        resolveFirebaseDatabase().getReference(AppConfigConstants.FIREBASE_TIMER_CONFIG_PATH)
+
     companion object {
         private const val PREFS_NAME = "smart_desk_phone_sender_prefs"
         private const val KEY_CUSTOM_DB_URL = "custom_firebase_db_url"

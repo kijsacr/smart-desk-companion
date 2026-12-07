@@ -179,4 +179,17 @@ object AppConfigConstants {
     const val PERF_BLE_DISCRETE_ACK_TIMEOUT_MS: Long = 300L
     const val PERF_BLE_STABLE_RECOVERY_MS: Long = 4_000L // Stable for 4s before switching back
     const val PERF_BLE_STABILITY_WINDOW_MS: Long = 4_000L
+
+    /** Pomodoro / Focus Timer Firebase paths and defaults (phone & tablet only). */
+    const val FIREBASE_TIMER_STATE_PATH: String = "timer/state"
+    const val FIREBASE_TIMER_CONFIG_PATH: String = "config/timer"
+    const val TIMER_DEFAULT_FOCUS_MIN: Int = 25
+    const val TIMER_DEFAULT_SHORT_BREAK_MIN: Int = 5
+    const val TIMER_DEFAULT_LONG_BREAK_MIN: Int = 15
+    const val TIMER_DEFAULT_CYCLES_BEFORE_LONG_BREAK: Int = 4
+    const val TIMER_DEFAULT_POMODORO_CYCLES: Boolean = true
+    const val TIMER_DEFAULT_AUTO_START_NEXT_PHASE: Boolean = false
+    const val TIMER_DEFAULT_SOUND_ON_COMPLETE: Boolean = false
+    const val TIMER_DEFAULT_SUPPRESS_TABLET_NOTIFS: Boolean = false
+    const val TIMER_STALE_EXPIRY_GRACE_MS: Long = 60_000L
 }

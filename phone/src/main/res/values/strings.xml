@@ -13,4 +13,7 @@
     <string name="widget_share_hub_description">Shows Share Hub connection status, new file count, and opens Share Hub directly</string>
     <string name="widget_share_hub_send_files">Send files to Share Hub</string>
     <string name="tile_send_clipboard_label">Send clipboard</string>
+    <string name="widget_focus_timer_label">Focus Timer</string>
+    <string name="widget_focus_timer_description">Shows live Focus / Pomodoro countdown and quick play/pause toggle</string>
+    <string name="widget_focus_toggle">Play or pause Focus timer</string>
 </resources>

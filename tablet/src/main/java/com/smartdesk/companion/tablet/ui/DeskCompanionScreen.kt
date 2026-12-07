@@ -76,6 +76,9 @@ import com.smartdesk.companion.shared.PixelShiftRing
 import com.smartdesk.companion.shared.SubjectCatalog
 import com.smartdesk.companion.shared.TaskItem
 import com.smartdesk.companion.shared.TaskScheduleLogic
+import com.smartdesk.companion.shared.TimerConfig
+import com.smartdesk.companion.shared.TimerPhase
+import com.smartdesk.companion.shared.TimerState
 import com.smartdesk.companion.tablet.media.MediaPlaybackState
 import com.smartdesk.companion.tablet.model.NotificationPayload
 import com.smartdesk.companion.tablet.sync.ActiveTabletOverlay
@@ -108,6 +111,10 @@ fun DeskCompanionScreen(
     syncStatus: SyncConnectionStatus,
     syncStatusMessage: String,
     mediaState: MediaPlaybackState,
+    timerState: TimerState = TimerState(),
+    timerConfig: TimerConfig = TimerConfig(),
+    timerSyncError: String? = null,
+    onTimerPhaseFinished: (expectedRev: Long, isStale: Boolean) -> Unit = { _, _ -> },
     initialDatabaseUrl: String,
     initialNodePath: String,
     onDismissAllNotifications: () -> Unit,
@@ -174,56 +181,98 @@ fun DeskCompanionScreen(
                     )
                 }
         ) {
+            val baseMode = when {
+                timerState.isActive -> 2
+                isDndMusicClockMode -> 1
+                else -> 0
+            }
+            val visibleNotifications = if (
+                timerConfig.suppressTabletNotificationsDuringFocus &&
+                timerState.isActive &&
+                timerState.phase == TimerPhase.FOCUS
+            ) {
+                emptyList()
+            } else {
+                notifications
+            }
+
             Crossfade(
-                targetState = isDndMusicClockMode,
+                targetState = baseMode,
                 animationSpec = tween(durationMillis = 300),
                 label = "BaseLayerModeCrossfade"
-            ) { dndMode ->
-                if (dndMode) {
-                    TabletDndMusicClockContent(
-                        clockTheme = effectiveClockTheme,
-                        batteryAutomationStatus = batteryAutomationStatus,
-                        syncStatus = syncStatus,
-                        mediaState = mediaState,
-                        isNightScheduleActive = isNightScheduleActive,
-                        isScreenOffByProximity = isScreenOffByProximity,
-                        onOpenSettingsDialog = { showSettingsDialog = true },
-                        onPlayPause = onPlayPause,
-                        onSkipPrevious = onSkipPrevious,
-                        onSkipNext = onSkipNext,
-                        onTrackAreaClick = {
-                            if (!mediaState.hasNotificationPermission) {
-                                onOpenNotificationAccess()
-                            } else {
-                                onOpenSpotify()
+            ) { mode ->
+                when (mode) {
+                    2 -> {
+                        TabletFocusModeScreen(
+                            timerState = timerState,
+                            timerConfig = timerConfig,
+                            timerSyncError = timerSyncError,
+                            serverTimeOffsetMs = serverTimeOffsetMs,
+                            clockTheme = effectiveClockTheme,
+                            syncStatus = syncStatus,
+                            mediaState = mediaState,
+                            isNightScheduleActive = isNightScheduleActive,
+                            isScreenOffByProximity = isScreenOffByProximity,
+                            onTimerPhaseFinished = onTimerPhaseFinished,
+                            onPlayPause = onPlayPause,
+                            onSkipPrevious = onSkipPrevious,
+                            onSkipNext = onSkipNext,
+                            onTrackAreaClick = {
+                                if (!mediaState.hasNotificationPermission) {
+                                    onOpenNotificationAccess()
+                                } else {
+                                    onOpenSpotify()
+                                }
                             }
-                        }
-                    )
-                } else {
-                    DashboardStandardContent(
-                        notifications = notifications,
-                        tasks = tasks,
-                        clockTheme = effectiveClockTheme,
-                        phoneBattery = phoneBattery,
-                        pcStats = pcStats,
-                        pcMonitorEnabled = pcMonitorEnabled,
-                        batteryAutomationStatus = batteryAutomationStatus,
-                        serverTimeOffsetMs = serverTimeOffsetMs,
-                        syncStatus = syncStatus,
-                        mediaState = mediaState,
-                        onOpenSettingsDialog = { showSettingsDialog = true },
-                        onDismissAllNotifications = onDismissAllNotifications,
-                        onPlayPause = onPlayPause,
-                        onSkipPrevious = onSkipPrevious,
-                        onSkipNext = onSkipNext,
-                        onTrackAreaClick = {
-                            if (!mediaState.hasNotificationPermission) {
-                                onOpenNotificationAccess()
-                            } else {
-                                onOpenSpotify()
+                        )
+                    }
+                    1 -> {
+                        TabletDndMusicClockContent(
+                            clockTheme = effectiveClockTheme,
+                            batteryAutomationStatus = batteryAutomationStatus,
+                            syncStatus = syncStatus,
+                            mediaState = mediaState,
+                            isNightScheduleActive = isNightScheduleActive,
+                            isScreenOffByProximity = isScreenOffByProximity,
+                            onOpenSettingsDialog = { showSettingsDialog = true },
+                            onPlayPause = onPlayPause,
+                            onSkipPrevious = onSkipPrevious,
+                            onSkipNext = onSkipNext,
+                            onTrackAreaClick = {
+                                if (!mediaState.hasNotificationPermission) {
+                                    onOpenNotificationAccess()
+                                } else {
+                                    onOpenSpotify()
+                                }
                             }
-                        }
-                    )
+                        )
+                    }
+                    else -> {
+                        DashboardStandardContent(
+                            notifications = visibleNotifications,
+                            tasks = tasks,
+                            clockTheme = effectiveClockTheme,
+                            phoneBattery = phoneBattery,
+                            pcStats = pcStats,
+                            pcMonitorEnabled = pcMonitorEnabled,
+                            batteryAutomationStatus = batteryAutomationStatus,
+                            serverTimeOffsetMs = serverTimeOffsetMs,
+                            syncStatus = syncStatus,
+                            mediaState = mediaState,
+                            onOpenSettingsDialog = { showSettingsDialog = true },
+                            onDismissAllNotifications = onDismissAllNotifications,
+                            onPlayPause = onPlayPause,
+                            onSkipPrevious = onSkipPrevious,
+                            onSkipNext = onSkipNext,
+                            onTrackAreaClick = {
+                                if (!mediaState.hasNotificationPermission) {
+                                    onOpenNotificationAccess()
+                                } else {
+                                    onOpenSpotify()
+                                }
+                            }
+                        )
+                    }
                 }
             }
         }

@@ -48,6 +48,7 @@ import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.TaskAlt
+import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
@@ -95,9 +96,12 @@ import com.smartdesk.companion.phone.service.PhoneNotificationListenerService
 import com.smartdesk.companion.phone.service.PhonePresenceAndBatteryService
 import com.smartdesk.companion.phone.sync.PhoneTaskAndThemeManager
 import com.smartdesk.companion.phone.sync.TimetableCommandSender
+import com.smartdesk.companion.phone.timer.FocusTimerScreen
+import com.smartdesk.companion.phone.timer.PhoneTimerManager
 import com.smartdesk.companion.phone.ui.PhoneV7SettingsSection
 import com.smartdesk.companion.phone.ui.isAppIgnoringBatteryOptimizations
 import com.smartdesk.companion.phone.ui.requestIgnoreBatteryOptimizations
+import com.smartdesk.companion.phone.widget.FocusTimerWidgetProvider
 import com.smartdesk.companion.phone.widget.PcMonitorWidgetProvider
 import com.smartdesk.companion.phone.widget.ShareHubWidgetProvider
 import com.smartdesk.companion.phone.widget.TimetableWidgetProvider
@@ -128,6 +132,7 @@ import java.util.Locale
 private enum class PhoneDestination {
     HOME_TASK_CREATION,
     SHARE_HUB,
+    FOCUS_TIMER,
     SETTINGS
 }
 
@@ -135,6 +140,7 @@ class MainActivity : ComponentActivity() {
 
     private lateinit var syncPreferences: PhoneSyncPreferences
     private lateinit var taskAndThemeManager: PhoneTaskAndThemeManager
+    private lateinit var timerManager: PhoneTimerManager
     private var hasPermissionState = mutableStateOf(false)
     private var hasSmsPermissionState = mutableStateOf(false)
     private var isIgnoringBatteryOptimizationsState = mutableStateOf(true)
@@ -154,6 +160,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         syncPreferences = PhoneSyncPreferences(applicationContext)
         taskAndThemeManager = PhoneTaskAndThemeManager(syncPreferences)
+        timerManager = PhoneTimerManager(applicationContext, syncPreferences)
         PhonePresenceAndBatteryService.start(applicationContext)
         PhonePerformanceForegroundService.initializeFromDiskIfNeeded(applicationContext)
         clipboardManager = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
@@ -347,6 +354,7 @@ class MainActivity : ComponentActivity() {
                         },
                         onFirebaseConfigSaved = {
                             taskAndThemeManager.reconnect()
+                            timerManager.reconnect()
                             PhonePresenceAndBatteryService.start(applicationContext)
                         },
                         onOpenPermissionSettings = {
@@ -425,6 +433,12 @@ class MainActivity : ComponentActivity() {
                                         }
                                     )
                                 }
+                                PhoneDestination.FOCUS_TIMER -> {
+                                    FocusTimerScreen(
+                                        timerManager = timerManager,
+                                        onOpenAppSettings = { currentScreen = PhoneDestination.SETTINGS }
+                                    )
+                                }
                                 PhoneDestination.SETTINGS -> Unit
                             }
                         }
@@ -459,6 +473,9 @@ class MainActivity : ComponentActivity() {
                     triggerShareHubPickerState.value = true
                 }
             }
+            DEST_FOCUS_TIMER -> {
+                currentScreenState.value = PhoneDestination.FOCUS_TIMER
+            }
         }
     }
 
@@ -485,6 +502,7 @@ class MainActivity : ComponentActivity() {
             TimetableWidgetProvider.updateAllWidgets(applicationContext)
             PcMonitorWidgetProvider.updateAllWidgets(applicationContext)
             ShareHubWidgetProvider.updateAllWidgets(applicationContext)
+            FocusTimerWidgetProvider.updateAllWidgets(applicationContext)
         }
     }
 
@@ -521,6 +539,9 @@ class MainActivity : ComponentActivity() {
         runCatching { clipboardManager?.removePrimaryClipChangedListener(foregroundClipListener) }
         if (::taskAndThemeManager.isInitialized) {
             taskAndThemeManager.release()
+        }
+        if (::timerManager.isInitialized) {
+            timerManager.release()
         }
     }
 }
@@ -2061,6 +2082,13 @@ private fun PhoneBottomNavBar(
             icon = Icons.Default.Share,
             selected = currentScreen == PhoneDestination.SHARE_HUB,
             onClick = { onSelect(PhoneDestination.SHARE_HUB) },
+            modifier = Modifier.weight(1f)
+        )
+        PhoneBottomNavItem(
+            label = "Focus",
+            icon = Icons.Default.Timer,
+            selected = currentScreen == PhoneDestination.FOCUS_TIMER,
+            onClick = { onSelect(PhoneDestination.FOCUS_TIMER) },
             modifier = Modifier.weight(1f)
         )
     }

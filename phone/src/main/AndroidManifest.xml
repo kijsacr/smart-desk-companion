@@ -11,6 +11,7 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <uses-permission android:name="android.permission.VIBRATE" />
     <!-- Optional Tier-2 clipboard auto-send (requires one-time ADB pm grant; off by default) -->
     <uses-permission
         android:name="android.permission.READ_LOGS"
@@ -260,6 +261,30 @@
                 <action android:name="android.service.quicksettings.action.QS_TILE" />
             </intent-filter>
         </service>
+
+        <!-- Focus / Pomodoro Timer: Background completion alarm receiver -->
+        <receiver
+            android:name=".timer.FocusTimerAlarmReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.smartdesk.companion.phone.action.FOCUS_TIMER_COMPLETE" />
+            </intent-filter>
+        </receiver>
+
+        <!-- Focus / Pomodoro Timer: 2x1 Chronometer home-screen widget -->
+        <receiver
+            android:name=".widget.FocusTimerWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_focus_timer_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="com.smartdesk.companion.phone.action.TOGGLE_FOCUS_TIMER" />
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/focus_timer_widget_info" />
+        </receiver>
 
     </application>
 
