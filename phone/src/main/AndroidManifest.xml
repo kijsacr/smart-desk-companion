@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
@@ -10,6 +11,10 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <!-- Optional Tier-2 clipboard auto-send (requires one-time ADB pm grant; off by default) -->
+    <uses-permission
+        android:name="android.permission.READ_LOGS"
+        tools:ignore="ProtectedPermissions" />
 
     <!-- V9 Section 11: Bluetooth Low Energy permissions for live chord remote control -->
     <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
@@ -226,6 +231,35 @@
                 android:name="android.appwidget.provider"
                 android:resource="@xml/share_hub_widget_info" />
         </receiver>
+
+        <!-- Clipboard Sync: Transparent foreground capture activity -->
+        <activity
+            android:name=".hub.ClipboardCaptureActivity"
+            android:exported="false"
+            android:theme="@style/Theme.SmartDeskCompanionPhone.TransparentDialog"
+            android:excludeFromRecents="true"
+            android:noHistory="true" />
+
+        <!-- Clipboard Sync: Notification fallback "Copy" action receiver -->
+        <receiver
+            android:name=".hub.ClipboardCopyActionReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.smartdesk.companion.phone.action.APPLY_CLIP_FROM_NOTIF" />
+            </intent-filter>
+        </receiver>
+
+        <!-- Clipboard Sync: Quick Settings tile ("Send clipboard") -->
+        <service
+            android:name=".hub.ClipboardSendTileService"
+            android:exported="true"
+            android:icon="@android:drawable/ic_menu_send"
+            android:label="@string/tile_send_clipboard_label"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
 
     </application>
 

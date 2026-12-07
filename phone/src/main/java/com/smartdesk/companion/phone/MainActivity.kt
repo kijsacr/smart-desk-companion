@@ -1,6 +1,8 @@
 package com.smartdesk.companion.phone
 
 import android.Manifest
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.Configuration
@@ -87,6 +89,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.smartdesk.companion.phone.config.ForwardedAlertItem
 import com.smartdesk.companion.phone.config.PhoneSyncPreferences
+import com.smartdesk.companion.phone.hub.PhoneClipboardSyncManager
 import com.smartdesk.companion.phone.hub.ShareHubScreen
 import com.smartdesk.companion.phone.service.PhoneNotificationListenerService
 import com.smartdesk.companion.phone.service.PhonePresenceAndBatteryService
@@ -138,6 +141,14 @@ class MainActivity : ComponentActivity() {
     private var isInMultiWindowModeState = mutableStateOf(false)
     private var currentScreenState = mutableStateOf(PhoneDestination.HOME_TASK_CREATION)
     private var triggerShareHubPickerState = mutableStateOf(false)
+    private var hasReadLogsPermissionState = mutableStateOf(false)
+    private var clipboardManager: ClipboardManager? = null
+    private val foregroundClipListener = ClipboardManager.OnPrimaryClipChangedListener {
+        PhoneClipboardSyncManager.captureAndSendCurrentClipboard(
+            context = applicationContext,
+            explicitUserAction = false
+        )
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -145,6 +156,8 @@ class MainActivity : ComponentActivity() {
         taskAndThemeManager = PhoneTaskAndThemeManager(syncPreferences)
         PhonePresenceAndBatteryService.start(applicationContext)
         PhonePerformanceForegroundService.initializeFromDiskIfNeeded(applicationContext)
+        clipboardManager = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+        runCatching { clipboardManager?.addPrimaryClipChangedListener(foregroundClipListener) }
         refreshPermissionsAndBatteryExemption()
 
         isInMultiWindowModeState.value = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) isInMultiWindowMode else false
@@ -393,12 +406,23 @@ class MainActivity : ComponentActivity() {
                                     )
                                 }
                                 PhoneDestination.SHARE_HUB -> {
+                                    val readLogsGranted by hasReadLogsPermissionState
                                     ShareHubScreen(
                                         autoLaunchFilePicker = triggerFilePicker,
                                         onAutoLaunchFilePickerConsumed = {
                                             triggerShareHubPickerState.value = false
                                         },
-                                        onOpenSettings = { currentScreen = PhoneDestination.SETTINGS }
+                                        onOpenSettings = { currentScreen = PhoneDestination.SETTINGS },
+                                        onSendCurrentClipboard = {
+                                            PhoneClipboardSyncManager.captureAndSendCurrentClipboard(
+                                                context = applicationContext,
+                                                explicitUserAction = true
+                                            )
+                                        },
+                                        readLogsGranted = readLogsGranted,
+                                        onToggleReadLogsAutoSend = {
+                                            PhonePresenceAndBatteryService.refreshClipboardWatcher(applicationContext)
+                                        }
                                     )
                                 }
                                 PhoneDestination.SETTINGS -> Unit
@@ -471,17 +495,30 @@ class MainActivity : ComponentActivity() {
         const val DEST_FOCUS_TIMER = "focus_timer"
     }
 
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) {
+            // Tier-1 foreground clipboard capture when app regains focus
+            PhoneClipboardSyncManager.captureAndSendCurrentClipboard(
+                context = applicationContext,
+                explicitUserAction = false
+            )
+        }
+    }
+
     private fun refreshPermissionsAndBatteryExemption() {
         hasPermissionState.value = PhoneNotificationListenerService.isPermissionGranted(this)
         hasSmsPermissionState.value = ContextCompat.checkSelfPermission(
             this,
             Manifest.permission.RECEIVE_SMS
         ) == PackageManager.PERMISSION_GRANTED
+        hasReadLogsPermissionState.value = PhoneClipboardSyncManager.isReadLogsGranted(this)
         isIgnoringBatteryOptimizationsState.value = isAppIgnoringBatteryOptimizations(this)
     }
 
     override fun onDestroy() {
         super.onDestroy()
+        runCatching { clipboardManager?.removePrimaryClipChangedListener(foregroundClipListener) }
         if (::taskAndThemeManager.isInitialized) {
             taskAndThemeManager.release()
         }

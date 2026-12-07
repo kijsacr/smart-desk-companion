@@ -12,4 +12,5 @@
     <string name="widget_share_hub_label">Share Hub</string>
     <string name="widget_share_hub_description">Shows Share Hub connection status, new file count, and opens Share Hub directly</string>
     <string name="widget_share_hub_send_files">Send files to Share Hub</string>
+    <string name="tile_send_clipboard_label">Send clipboard</string>
 </resources>

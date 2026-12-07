@@ -19,7 +19,10 @@ import androidx.core.app.NotificationCompat
 import com.google.firebase.database.ServerValue
 import com.smartdesk.companion.phone.MainActivity
 import com.smartdesk.companion.phone.config.PhoneSyncPreferences
+import com.smartdesk.companion.phone.hub.ClipboardCaptureActivity
+import com.smartdesk.companion.phone.hub.ClipboardLogcatWatcher
 import com.smartdesk.companion.phone.hub.HubPreferences
+import com.smartdesk.companion.phone.hub.PhoneClipboardSyncManager
 import com.smartdesk.companion.phone.hub.ShareHubOutbox
 import com.smartdesk.companion.phone.hub.ShareHubRepository
 import com.smartdesk.companion.shared.AppConfigConstants
@@ -53,6 +56,7 @@ class PhonePresenceAndBatteryService : Service() {
 
     private var heartbeatJob: Job? = null
     private var hubPollJob: Job? = null
+    private var clipboardLogcatWatcher: ClipboardLogcatWatcher? = null
     private var connectivityManager: ConnectivityManager? = null
     private var networkCallbackRegistered: Boolean = false
 
@@ -99,17 +103,23 @@ class PhonePresenceAndBatteryService : Service() {
         publishPhoneBatteryNow()
         startHeartbeatLoop()
         startHubPollLoop()
+        clipboardLogcatWatcher = ClipboardLogcatWatcher(applicationContext, serviceScope).also {
+            it.refreshState()
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         startForeground(NOTIFICATION_ID, buildForegroundNotification())
-        if (intent?.action == ACTION_ENQUEUE_SHARED_CONTENT) {
-            handleSharedContentIntent(intent)
-        } else {
-            publishPresenceHeartbeatNow()
-            publishPhoneBatteryNow()
-            if (hubPollJob == null || hubPollJob?.isActive != true) {
-                startHubPollLoop()
+        when (intent?.action) {
+            ACTION_ENQUEUE_SHARED_CONTENT -> handleSharedContentIntent(intent)
+            ACTION_REFRESH_CLIPBOARD_WATCHER -> clipboardLogcatWatcher?.refreshState()
+            else -> {
+                publishPresenceHeartbeatNow()
+                publishPhoneBatteryNow()
+                if (hubPollJob == null || hubPollJob?.isActive != true) {
+                    startHubPollLoop()
+                }
+                clipboardLogcatWatcher?.refreshState()
             }
         }
         return START_STICKY
@@ -119,6 +129,7 @@ class PhonePresenceAndBatteryService : Service() {
 
     override fun onDestroy() {
         super.onDestroy()
+        clipboardLogcatWatcher?.stop()
         runCatching { unregisterReceiver(batteryReceiver) }
         if (networkCallbackRegistered) {
             runCatching { connectivityManager?.unregisterNetworkCallback(networkCallback) }
@@ -192,7 +203,10 @@ class PhonePresenceAndBatteryService : Service() {
                     if (body != null && (body.changed || body.rev > hubPrefs.getLastSeenRev())) {
                         ShareHubRepository.refreshNow(
                             context = applicationContext,
-                            fromBackgroundLoop = true
+                            fromBackgroundLoop = true,
+                            onNewPcClipboard = { clip ->
+                                PhoneClipboardSyncManager.handleIncomingPcClip(applicationContext, clip)
+                            }
                         )
                     }
                 } else {
@@ -304,13 +318,27 @@ class PhonePresenceAndBatteryService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
+        val sendClipIntent = Intent(this, ClipboardCaptureActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or
+                Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS
+            putExtra(ClipboardCaptureActivity.EXTRA_EXPLICIT_USER_ACTION, true)
+        }
+        val pendingSendClip = PendingIntent.getActivity(
+            this,
+            7202,
+            sendClipIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
             .setContentTitle("Smart Desk Phone Link Active")
-            .setContentText("Syncing battery & proximity presence with your tablet")
+            .setContentText("Syncing battery, presence & Share Hub")
             .setPriority(NotificationCompat.PRIORITY_MIN)
             .setOngoing(true)
             .setContentIntent(pendingOpen)
+            .addAction(android.R.drawable.ic_menu_send, "Send clipboard", pendingSendClip)
             .build()
     }
 
@@ -319,6 +347,8 @@ class PhonePresenceAndBatteryService : Service() {
         private const val NOTIFICATION_ID = 7201
         const val ACTION_ENQUEUE_SHARED_CONTENT =
             "com.smartdesk.companion.phone.action.ENQUEUE_SHARED_CONTENT"
+        const val ACTION_REFRESH_CLIPBOARD_WATCHER =
+            "com.smartdesk.companion.phone.action.REFRESH_CLIPBOARD_WATCHER"
         const val EXTRA_SHARED_URIS = "extra_shared_uris"
         const val EXTRA_SHARED_TEXT = "extra_shared_text"
         const val EXTRA_SHARED_SUBJECT = "extra_shared_subject"
@@ -327,6 +357,19 @@ class PhonePresenceAndBatteryService : Service() {
             runCatching {
                 val appContext = context.applicationContext
                 val intent = Intent(appContext, PhonePresenceAndBatteryService::class.java)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    appContext.startForegroundService(intent)
+                } else {
+                    appContext.startService(intent)
+                }
+            }
+        }
+        fun refreshClipboardWatcher(context: Context) {
+            runCatching {
+                val appContext = context.applicationContext
+                val intent = Intent(appContext, PhonePresenceAndBatteryService::class.java).apply {
+                    action = ACTION_REFRESH_CLIPBOARD_WATCHER
+                }
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                     appContext.startForegroundService(intent)
                 } else {
